@@ -1,0 +1,31 @@
+# MuleSoft and Maven build directories
+**/target/
+**/.mule/
+**/.tmp/
+
+# IDE files
+**/.classpath
+**/.project
+**/.settings/
+**/.idea/
+**/*.iml
+**/*.suo
+**/*.ntvs*
+**/*.njsproj
+**/*.sln
+**/*.swp
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Certificates & Keystores (Secrets)
+**/*.p12
+**/*.crt
+**/*.key
+**/*.pem
+**/*.jks
+
+# Ignore local configuration containing credentials
+# (You should copy mule-properties.yaml to a secure vault or supply them as system environment variables in production)
+mulesoft/src/main/resources/mule-properties.yaml

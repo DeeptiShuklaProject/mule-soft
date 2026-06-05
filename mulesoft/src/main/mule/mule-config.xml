@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:salesforce="http://www.mulesoft.org/schema/mule/salesforce" 
+      xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+      xmlns:db="http://www.mulesoft.org/schema/mule/db" 
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" 
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+      xsi:schemaLocation="
+          http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+          http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule.xsd
+          http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+          http://www.mulesoft.org/schema/mule/salesforce http://www.mulesoft.org/schema/mule/salesforce/current/mule-salesforce.xsd">
+
+    <!-- Load configurations from property file -->
+    <configuration-properties doc:name="Configuration properties" doc:id="config-props" file="mule-properties.yaml" />
+
+    <!-- Generic JDBC Connection to support Pluggable Database (PDB) thin client URLs -->
+    <db:config name="Oracle_Database_Config" doc:name="Database Config" doc:id="db-config">
+        <db:generic-connection 
+            url="jdbc:oracle:thin:@${db.host}:${db.port}/${db.serviceName}" 
+            user="${db.user}" 
+            password="${db.password}" 
+            driverClassName="oracle.jdbc.OracleDriver" />
+    </db:config>
+
+    <!-- Salesforce JWT Configuration -->
+    <salesforce:sfdx-config name="Salesforce_Config" doc:name="Salesforce Config" doc:id="sf-config">
+        <salesforce:jwt-connection 
+            consumerKey="${sf.consumerKey}" 
+            keyStore="${sf.keyStorePath}" 
+            storePassword="${sf.keyStorePassword}" 
+            principal="${sf.username}" 
+            tokenUrl="${sf.tokenUrl}" />
+    </salesforce:sfdx-config>
+
+    <!-- Synchronization Flow -->
+    <flow name="oracle-to-salesforce-sync-flow" doc:id="sync-flow">
+        <!-- Polling Trigger: Runs every 10 seconds -->
+        <scheduler doc:name="Sync Scheduler" doc:id="scheduler">
+            <scheduling-strategy>
+                <fixed-frequency frequency="10" startDelay="5" timeUnit="SECONDS"/>
+            </scheduling-strategy>
+        </scheduler>
+
+        <logger level="DEBUG" doc:name="Log Poll" doc:id="log-poll" message="Checking Oracle database for new leads..."/>
+
+        <!-- 1. Fetch 'NEW' leads from Oracle Database -->
+        <db:select doc:name="Query New Leads" doc:id="select-leads" config-ref="Oracle_Database_Config">
+            <db:sql><![CDATA[
+                SELECT LEAD_ID, FIRST_NAME, LAST_NAME, EMAIL, COMPANY, PHONE, REVENUE 
+                FROM MULE_USER.SALES_LEADS 
+                WHERE STATUS = 'NEW'
+            ]]></db:sql>
+        </db:select>
+
+        <!-- 2. Process records if any exist -->
+        <choice doc:name="Are there leads?" doc:id="choice-leads">
+            <when expression="#[sizeOf(payload) &gt; 0]">
+                <logger level="INFO" doc:name="Log Record Count" doc:id="log-count" 
+                        message="Found #[sizeOf(payload)] new leads in Oracle DB. Commencing sync to Salesforce..."/>
+
+                <!-- Store the original payload to correlate with response results later -->
+                <set-variable value="#[payload]" doc:name="Store Original Leads" doc:id="store-leads" variableName="originalLeads"/>
+
+                <!-- 3. Transform Oracle Rows to Salesforce Lead Format using DataWeave 2.0 -->
+                <ee:transform doc:name="Map to Salesforce SObject" doc:id="map-leads">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+payload map (record) -> {
+    FirstName: record.FIRST_NAME,
+    LastName: record.LAST_NAME,
+    Email: record.EMAIL,
+    Company: record.COMPANY,
+    Phone: record.PHONE,
+    AnnualRevenue: record.REVENUE as Number default 0.0,
+    LeadSource: "Oracle DB"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+
+                <!-- 4. Upsert/Create records in Salesforce -->
+                <salesforce:create doc:name="Create Leads in Salesforce" doc:id="create-sf" 
+                                   config-ref="Salesforce_Config" type="Lead"/>
+
+                <!-- 5. Map Salesforce Results back to Oracle IDs to update their statuses -->
+                <ee:transform doc:name="Correlate Status Updates" doc:id="map-results">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/java
+---
+// Payload here contains array of Salesforce SaveResult objects.
+// We match them index-to-index with original DB records stored in variables.
+vars.originalLeads map (lead, index) -> {
+    leadId: lead.LEAD_ID,
+    status: if (payload[index].success == true) "PROCESSED" else "ERROR"
+}]]></ee:set-payload>
+                    </ee:message>
+                </ee:transform>
+
+                <!-- 6. Bulk update Oracle table status based on Salesforce response -->
+                <db:bulk-update doc:name="Update Oracle Statuses" doc:id="bulk-update-db" config-ref="Oracle_Database_Config">
+                    <db:sql><![CDATA[
+                        UPDATE MULE_USER.SALES_LEADS 
+                        SET STATUS = :status 
+                        WHERE LEAD_ID = :leadId
+                    ]]></db:sql>
+                </db:bulk-update>
+
+                <logger level="INFO" doc:name="Log Success" doc:id="log-success" 
+                        message="Sync batch complete. Updated #[sizeOf(vars.originalLeads)] records in Oracle."/>
+            </when>
+            <otherwise>
+                <!-- No records to process -->
+                <logger level="DEBUG" doc:name="Log No Records" doc:id="log-no-records" message="No new leads found in Oracle. Skipping execution."/>
+            </otherwise>
+        </choice>
+    </flow>
+</mule>
