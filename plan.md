@@ -42,6 +42,11 @@ This document serves as the project plan and checklist for setting up the Oracle
 - [ ] Copy `salesforce.p12` keystore to Mule resources directory
 - [ ] Build & run the Mule application
 
+### Phase 5: IDE & Voice Coding Setup
+- [ ] Install **Anypoint Studio 7.x** (Desktop IDE)
+- [ ] Set up **VS Code with Anypoint Extension Pack** (Anypoint Code Builder)
+- [ ] Install **VS Code Speech / Voice Coding extensions** (for voice-guided programming)
+
 ---
 
 ## Run Instructions Summary
@@ -50,3 +55,4 @@ Detailed running instructions are located in `D:\mule-soft\README.md`.
 2. Generate Certs: Run `D:/mule-soft/salesforce/generate_keys.ps1`
 3. Setup Salesforce according to the guide.
 4. Run MuleSoft: Import `D:/mule-soft/mulesoft` into Anypoint Studio or run `mvn mule:run`.
+5. Voice Coding: Setup VS Code Speech & Anypoint Extension Pack to dictate coding actions.

@@ -18,6 +18,7 @@ graph TD
 - **`docker/`**: Contains the Docker Compose and SQL initialization scripts to spin up Oracle.
 - **`salesforce/`**: Holds instructions and a script for generating keys/certificates to support JWT Bearer authorization.
 - **`mulesoft/`**: A standard Maven-structured Mule 4 application with Database and Salesforce configurations.
+- **`ide-setup.md`**: Setup guide for Anypoint Studio, VS Code (Anypoint Code Builder), and Voice Coding tools.
 - **`plan.md`**: Project plan and checklist tracker.
 
 ---
